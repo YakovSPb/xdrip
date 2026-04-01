@@ -304,6 +304,75 @@ public class Treatments extends Model {
         return treatment;
     }
 
+    /**
+     * CareLink Follow micro-basal: eventType and notes must be set before the first save,
+     * otherwise the upload queue sends {@code <none>} and Nightscout never gets Temp Basal fields.
+     */
+    public static synchronized Treatments createCareLinkFollowBasalMicro(final double basalAmount, final long timestamp) {
+        if (basalAmount <= 0) {
+            return null;
+        }
+        final long futureSeconds = (timestamp - JoH.tsl()) / 1000;
+        if (futureSeconds > (60 * 60)) {
+            UserError.Log.e(TAG, "Refusing CareLink basal micro more than 1 hour in the future");
+            return null;
+        }
+        final List<InsulinInjection> injections = MultipleInsulins.isEnabled()
+                ? convertLegacyDoseToBolusInjectionList(basalAmount) : null;
+        final Treatments treatment = new Treatments();
+        treatment.enteredBy = "CareLink Follow";
+        treatment.carbs = 0;
+        treatment.insulin = basalAmount;
+        treatment.setInsulinInjections(injections);
+        treatment.timestamp = timestamp;
+        treatment.created_at = DateUtil.toISOString(timestamp);
+        treatment.uuid = UUID.randomUUID().toString();
+        treatment.eventType = "Temp Basal";
+        treatment.notes = "CL_BASAL:" + JoH.qs(basalAmount, 3);
+        treatment.save();
+        pushTreatmentSync(treatment);
+        UndoRedo.addUndoTreatment(treatment.uuid);
+        return treatment;
+    }
+
+    /**
+     * CareLink Follow bolus / correction: set {@code eventType} before first save so Nightscout gets
+     * {@code Correction Bolus} vs default meal bolus handling.
+     */
+    public static synchronized Treatments createCareLinkFollowInsulin(final double carbs, final double insulinSum, final long timestamp, final boolean correction) {
+        if ((carbs == 0) && (insulinSum == 0)) {
+            return null;
+        }
+        final long futureSeconds = (timestamp - JoH.tsl()) / 1000;
+        if (futureSeconds > (60 * 60)) {
+            UserError.Log.e(TAG, "Refusing CareLink insulin more than 1 hour in the future");
+            return null;
+        }
+        if ((futureSeconds > (3 * 60)) && (futureSeconds < 86400) && ((carbs > 0) || (insulinSum > 0))) {
+            final Context context = xdrip.getAppContext();
+            JoH.scheduleNotification(context, "Treatment Reminder", "@" + JoH.hourMinuteString(timestamp) + " : "
+                    + carbs + " g " + context.getString(R.string.carbs) + " / "
+                    + insulinSum + " " + context.getString(R.string.units), (int) futureSeconds, 34026);
+        }
+        final List<InsulinInjection> injections = MultipleInsulins.isEnabled()
+                ? convertLegacyDoseToBolusInjectionList(insulinSum) : null;
+        final Treatments treatment = new Treatments();
+        treatment.enteredBy = "CareLink Follow";
+        treatment.carbs = carbs;
+        treatment.insulin = insulinSum;
+        treatment.setInsulinInjections(injections);
+        treatment.timestamp = timestamp;
+        treatment.created_at = DateUtil.toISOString(timestamp);
+        treatment.uuid = UUID.randomUUID().toString();
+        if (correction) {
+            treatment.eventType = "Correction Bolus";
+        }
+        treatment.save();
+        pushTreatmentSync(treatment);
+        UndoRedo.addUndoTreatment(treatment.uuid);
+        return treatment;
+    }
+
     // Note
     public static synchronized Treatments create_note(String note, long timestamp) {
         return create_note(note, timestamp, -1, null);

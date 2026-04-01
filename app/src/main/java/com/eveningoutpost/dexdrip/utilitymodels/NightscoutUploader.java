@@ -106,6 +106,7 @@ public class NightscoutUploader {
     public static int last_exception_log_count = 0;
     public static String last_exception;
     public static final String VIA_NIGHTSCOUT_TAG = "via Nightscout";
+    private static final String CARELINK_BASAL_NOTE_PREFIX = "CL_BASAL:";
 
     private static boolean notification_shown = false;
 
@@ -782,12 +783,34 @@ public class NightscoutUploader {
         record.put("uuid", treatment.uuid);
         record.put("carbs", treatment.carbs);
         record.put("insulin", treatment.insulin);
+        if ("Temp Basal".equals(treatment.eventType)) {
+            final Double absolute = extractCareLinkBasalAbsolute(treatment.notes, treatment.insulin);
+            if (absolute != null && absolute > 0) {
+                record.put("duration", 5);
+                record.put("absolute", absolute);
+            }
+        }
         if (treatment.insulinJSON != null) {
             record.put("insulinInjections", treatment.insulinJSON);
         }
         record.put("created_at", treatment.created_at);
         record.put("sysTime", format.format(treatment.timestamp));
         array.put(record);
+    }
+
+    private Double extractCareLinkBasalAbsolute(final String notes, final double fallbackInsulin) {
+        if (notes != null && notes.startsWith(CARELINK_BASAL_NOTE_PREFIX)) {
+            try {
+                final String value = notes.substring(CARELINK_BASAL_NOTE_PREFIX.length()).trim();
+                return Double.parseDouble(value);
+            } catch (Exception ignored) {
+                //
+            }
+        }
+        if (fallbackInsulin > 0) {
+            return fallbackInsulin;
+        }
+        return null;
     }
 
     private void postTreatments(NightscoutService nightscoutService, String apiSecret, List<UploaderQueue> tups, long THIS_QUEUE) throws Exception {

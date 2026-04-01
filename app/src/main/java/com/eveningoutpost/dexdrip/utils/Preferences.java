@@ -1467,10 +1467,7 @@ public class Preferences extends BasePreferenceActivity implements SearchPrefere
             final Preference carelinkFollowLogin = findPreference("clfollow_login");
             final Preference carelinkFollowGracePeriod = findPreference("clfollow_grace_period");
             final Preference carelinkFollowMissedPollInterval = findPreference("clfollow_missed_poll_interval");
-            final Preference carelinkFollowDownloadFingerBGs = findPreference("clfollow_download_finger_bgs");
-            final Preference carelinkFollowDownloadBoluses = findPreference("clfollow_download_boluses");
-            final Preference carelinkFollowDownloadMeals = findPreference("clfollow_download_meals");
-            final Preference carelinkFollowDownloadNotifications = findPreference("clfollow_download_notifications");
+            final Preference carelinkFollowDownloadBasal = findPreference("clfollow_download_basal");
             //Add CL prefs for CLFollower
             if (collectionType == DexCollectionType.CLFollow) {
                 //Add CL prefs
@@ -1481,10 +1478,9 @@ public class Preferences extends BasePreferenceActivity implements SearchPrefere
                 collectionCategory.addPreference(carelinkFollowLogin);
                 collectionCategory.addPreference(carelinkFollowGracePeriod);
                 collectionCategory.addPreference(carelinkFollowMissedPollInterval);
-                collectionCategory.addPreference(carelinkFollowDownloadFingerBGs);
-                collectionCategory.addPreference(carelinkFollowDownloadBoluses);
-                collectionCategory.addPreference(carelinkFollowDownloadMeals);
-                collectionCategory.addPreference(carelinkFollowDownloadNotifications);
+                if (carelinkFollowDownloadBasal != null) {
+                    collectionCategory.addPreference(carelinkFollowDownloadBasal);
+                }
                 //Create prefChange handler
                 final Preference.OnPreferenceChangeListener carelinkFollowListener = new Preference.OnPreferenceChangeListener() {
                     @Override
@@ -1530,6 +1526,9 @@ public class Preferences extends BasePreferenceActivity implements SearchPrefere
                     //carelinkFollowPass.setOnPreferenceChangeListener(carelinkFollowListener);
                     carelinkFollowCountry.setOnPreferenceChangeListener(carelinkFollowListener);
                     carelinkFollowPatient.setOnPreferenceChangeListener(carelinkFollowListener);
+                    if (carelinkFollowDownloadBasal != null) {
+                        carelinkFollowDownloadBasal.setOnPreferenceChangeListener(carelinkFollowListener);
+                    }
                     carelinkFollowLogin.setOnPreferenceClickListener(carelinkLoginListener);
                     //carelinkFollowGracePeriod.setOnPreferenceChangeListener(carelinkFollowListener);
                     //carelinkFollowMissedPollInterval.setOnPreferenceChangeListener(carelinkFollowListener);
@@ -1546,10 +1545,9 @@ public class Preferences extends BasePreferenceActivity implements SearchPrefere
                     collectionCategory.removePreference(carelinkFollowLogin);
                     collectionCategory.removePreference(carelinkFollowGracePeriod);
                     collectionCategory.removePreference(carelinkFollowMissedPollInterval);
-                    collectionCategory.removePreference(carelinkFollowDownloadFingerBGs);
-                    collectionCategory.removePreference(carelinkFollowDownloadBoluses);
-                    collectionCategory.removePreference(carelinkFollowDownloadMeals);
-                    collectionCategory.removePreference(carelinkFollowDownloadNotifications);
+                    if (carelinkFollowDownloadBasal != null) {
+                        collectionCategory.removePreference(carelinkFollowDownloadBasal);
+                    }
                 } catch (Exception e) {
                     //
                 }
@@ -1908,9 +1906,9 @@ public class Preferences extends BasePreferenceActivity implements SearchPrefere
                     //collectionCategory.removePreference(carelinkFollowUser);
                     collectionCategory.removePreference(carelinkFollowGracePeriod);
                     collectionCategory.removePreference(carelinkFollowMissedPollInterval);
-                    collectionCategory.removePreference(carelinkFollowDownloadFingerBGs);
-                    collectionCategory.removePreference(carelinkFollowDownloadMeals);
-                    collectionCategory.removePreference(carelinkFollowDownloadNotifications);
+                    if (carelinkFollowDownloadBasal != null) {
+                        collectionCategory.removePreference(carelinkFollowDownloadBasal);
+                    }
                 } catch (Exception e) {
                     //
                 }

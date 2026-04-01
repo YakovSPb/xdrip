@@ -65,7 +65,7 @@ public class Marker {
     public Float getInsulinAmount(){
         if(deliveredExtendedAmount != null && deliveredFastAmount != null)
             return deliveredExtendedAmount + deliveredFastAmount;
-        else if(data.dataValues != null && data.dataValues.deliveredFastAmount != null)
+        else if(data != null && data.dataValues != null && data.dataValues.deliveredFastAmount != null)
             return data.dataValues.deliveredFastAmount;
         else if(data != null && data.dataValues != null && data.dataValues.insulinUnits != null)
             try {
@@ -80,7 +80,7 @@ public class Marker {
     public Double getCarbAmount(){
         if(amount != null)
             return amount;
-        else if(data.dataValues.amount != null)
+        else if(data != null && data.dataValues != null && data.dataValues.amount != null)
             return data.dataValues.amount;
         else
             return null;
@@ -90,10 +90,37 @@ public class Marker {
     {
         if(value != null)
             return value;
-        else if(data.dataValues.unitValue != null)
+        else if(data != null && data.dataValues != null && data.dataValues.unitValue != null)
             return data.dataValues.unitValue;
         else
             return null;
+    }
+
+    public Double getAutoBasalAmount() {
+        if (bolusAmount != null) {
+            return (double) bolusAmount;
+        }
+        if (data != null && data.dataValues != null) {
+            return parseFlexibleAmount(data.dataValues.bolusAmount);
+        }
+        return null;
+    }
+
+    private static Double parseFlexibleAmount(final Object raw) {
+        if (raw == null) {
+            return null;
+        }
+        if (raw instanceof Number) {
+            return ((Number) raw).doubleValue();
+        }
+        if (raw instanceof String) {
+            try {
+                return Double.parseDouble(((String) raw).trim());
+            } catch (Exception ignored) {
+                return null;
+            }
+        }
+        return null;
     }
 
 }

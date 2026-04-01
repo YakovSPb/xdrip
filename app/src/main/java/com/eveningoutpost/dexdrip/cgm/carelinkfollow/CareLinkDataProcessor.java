@@ -2,7 +2,6 @@ package com.eveningoutpost.dexdrip.cgm.carelinkfollow;
 
 import com.eveningoutpost.dexdrip.Home;
 import com.eveningoutpost.dexdrip.models.BgReading;
-import com.eveningoutpost.dexdrip.models.BloodTest;
 import com.eveningoutpost.dexdrip.models.DateUtil;
 import com.eveningoutpost.dexdrip.models.Sensor;
 import com.eveningoutpost.dexdrip.models.Treatments;
@@ -10,9 +9,7 @@ import com.eveningoutpost.dexdrip.models.UserError;
 import com.eveningoutpost.dexdrip.utilitymodels.Inevitable;
 import com.eveningoutpost.dexdrip.utilitymodels.Pref;
 import com.eveningoutpost.dexdrip.utilitymodels.PumpStatus;
-import com.eveningoutpost.dexdrip.cgm.carelinkfollow.message.ActiveNotification;
 import com.eveningoutpost.dexdrip.cgm.carelinkfollow.message.Alarm;
-import com.eveningoutpost.dexdrip.cgm.carelinkfollow.message.ClearedNotification;
 import com.eveningoutpost.dexdrip.cgm.carelinkfollow.message.Marker;
 import com.eveningoutpost.dexdrip.cgm.carelinkfollow.message.RecentData;
 import com.eveningoutpost.dexdrip.cgm.carelinkfollow.message.SensorGlucose;
@@ -23,6 +20,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 import static com.eveningoutpost.dexdrip.models.BgReading.SPECIAL_FOLLOWER_PLACEHOLDER;
@@ -41,6 +39,12 @@ public class CareLinkDataProcessor {
     private static final boolean D = false;
 
     private static final String SOURCE_CARELINK_FOLLOW = "CareLink Follow";
+    private static final String CARELINK_BASAL_NOTE_PREFIX = "CL_BASAL:";
+    /**
+     * Only {@code AUTO_BASAL_DELIVERY} amounts strictly below this are sent as Temp Basal (micro-basal).
+     * Larger auto-basal records from CareLink are manual boluses (same marker type, different dose).
+     */
+    private static final double CARELINK_MICRO_BASAL_MAX_UNITS = 0.1;
 
     private static final SimpleDateFormat dateFormat = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss");
 
@@ -59,14 +63,15 @@ public class CareLinkDataProcessor {
 
         if (recentData.sgs == null) UserError.Log.d(TAG, "SGs is null!");
 
-        //SKIP DATA processing if NO PUMP CONNECTION (time shift seems to be different in this case, needs further analysis)
-        if (recentData.isNGP() && !recentData.pumpCommunicationState) {
-            UserError.Log.d(TAG, "Not connected to pump => time can be wrong, leave processing!");
-            return;
+        // SG timestamps can be wrong when NGP pump is not connected; still process markers (basal/bolus)
+        final boolean skipSensorGlucoseOnly =
+                recentData.isNGP() && !recentData.pumpCommunicationState;
+        if (skipSensorGlucoseOnly) {
+            UserError.Log.d(TAG, "Not connected to pump => skip SG only, markers still processed");
         }
 
         //SENSOR GLUCOSE (if available)
-        if (recentData.sgs != null) {
+        if (!skipSensorGlucoseOnly && recentData.sgs != null) {
 
             final BgReading lastBg = BgReading.lastNoSenssor();
             final long lastBgTimestamp = lastBg != null ? lastBg.timestamp : 0;
@@ -163,57 +168,29 @@ public class CareLinkDataProcessor {
                 //process markers one-by-one
                 for (Marker marker : filteredMarkerList) {
 
-                    //FINGER BG
-                    if (marker.isBloodGlucose() && Pref.getBooleanDefaultFalse("clfollow_download_finger_bgs")) {
-                        //check required values
-                        if (marker.getBloodGlucose() != null && !marker.getBloodGlucose().equals(0)) {
-                            //new blood test
-                            if (BloodTest.getForPreciseTimestamp(marker.getDate().getTime(), 10000) == null) {
-                                BloodTest.create(marker.getDate().getTime(), marker.getBloodGlucose(), SOURCE_CARELINK_FOLLOW);
+                    if (marker.type.equals(Marker.MARKER_TYPE_INSULIN)) {
+
+                        // INSULIN markers are always bolus/correction in Nightscout — never Temp Basal
+                        if (recentData.isNGP() || recentData.isCGM()) {
+                            double insulin = 0;
+                            if (marker.getInsulinAmount() != null) {
+                                insulin = marker.getInsulinAmount();
+                            }
+                            if (insulin != 0) {
+                                saveCareLinkInsulinTreatment(marker, 0, insulin);
                             }
                         }
-
-                        //INSULIN, MEAL => Treatment
-                    } else if ((marker.type.equals(Marker.MARKER_TYPE_INSULIN) && Pref.getBooleanDefaultFalse("clfollow_download_boluses"))
-                            || (marker.type.equals(Marker.MARKER_TYPE_MEAL) && Pref.getBooleanDefaultFalse("clfollow_download_meals"))) {
-
-                        //insulin, meal only for pumps and cgm (cgm = currently only Simplera, no value in case of Guardian CGM)
-                        if (recentData.isNGP() || recentData.isCGM()) {
-
-                            Treatments t;
-                            double carbs = 0;
-                            double insulin = 0;
-
-                            //Extract treament infos (carbs, insulin)
-                            //Insulin
-                            if (marker.type.equals(Marker.MARKER_TYPE_INSULIN)) {
-                                carbs = 0;
-                                if (marker.getInsulinAmount() != null) {
-                                    insulin = marker.getInsulinAmount();
-                                }
-                                //SKIP if insulin = 0
-                                if (insulin == 0) continue;
-                                //Carbs
-                            } else if (marker.type.equals(Marker.MARKER_TYPE_MEAL)) {
-                                if (marker.getCarbAmount() != null) {
-                                    carbs = marker.getCarbAmount();
-                                }
-                                insulin = 0;
-                                //SKIP if carbs = 0
-                                if (carbs == 0) continue;
-                            }
-
-                            //new Treatment
-                            if (newTreatment(carbs, insulin, marker.getDate().getTime())) {
-                                t = Treatments.create(carbs, insulin, marker.getDate().getTime());
-                                if (t != null) {
-                                    t.enteredBy = SOURCE_CARELINK_FOLLOW;
-                                    t.save();
-                                    if (Home.get_show_wear_treatments())
-                                        pushTreatmentSyncToWatch(t, true);
-                                    UserError.Log.d(TAG, "NEW TREATMENT: " + treatmentToString(t));
-                                }
-                            }
+                    } else if (marker.type.equals(Marker.MARKER_TYPE_AUTO_BASAL)) {
+                        // CareLink uses AUTO_BASAL_DELIVERY for micro-basal and for larger manual boluses
+                        final Double amt = marker.getAutoBasalAmount();
+                        if (amt == null || amt <= 0) {
+                            continue;
+                        }
+                        final boolean microBasal = isCareLinkMicroBasalDelivery(amt);
+                        if (microBasal && Pref.getBoolean("clfollow_download_basal", true)) {
+                            createCareLinkBasalTreatment(marker.getDate().getTime(), amt);
+                        } else if (!microBasal) {
+                            saveCareLinkInsulinTreatment(marker, 0, amt);
                         }
 
                     }
@@ -231,37 +208,112 @@ public class CareLinkDataProcessor {
             PumpStatus.syncUpdate();
         }
 		
-        // LAST ALARM -> NOTE (only for GC)
-        if (Pref.getBooleanDefaultFalse("clfollow_download_notifications")) {
+    }
 
-            // Only Guardian Connect, NGP has all in notifications
-            if (recentData.isGM() && recentData.lastAlarm != null) {
-                //Add notification from alarm
-                if (recentData.lastAlarm.datetimeAsDate != null && recentData.lastAlarm.kind != null)
-                    addNotification(recentData.lastAlarm.datetimeAsDate, recentData.getDeviceFamily(), recentData.lastAlarm);
+    private static void saveCareLinkInsulinTreatment(final Marker marker, final double carbs, final double insulin) {
+        final long ts = marker.getDate().getTime();
+        if (!newTreatment(carbs, insulin, ts)) {
+            return;
+        }
+        final Treatments t = Treatments.createCareLinkFollowInsulin(
+                carbs, insulin, ts, isCareLinkCorrectionInsulin(marker));
+        if (t == null) {
+            return;
+        }
+        if (Home.get_show_wear_treatments()) {
+            pushTreatmentSyncToWatch(t, true);
+        }
+        UserError.Log.d(TAG, "NEW TREATMENT: " + treatmentToString(t));
+    }
+
+    private static boolean isCareLinkCorrectionInsulin(final Marker marker) {
+        String bolusType = marker.bolusType;
+        if (bolusType == null && marker.data != null && marker.data.dataValues != null) {
+            bolusType = marker.data.dataValues.bolusType;
+        }
+        if (bolusType != null) {
+            final String u = bolusType.toUpperCase(Locale.US);
+            if (u.contains("CORRECT") || u.contains("RECOMMENDED")) {
+                return true;
             }
         }
+        if (marker.data != null && marker.data.dataValues != null
+                && marker.data.dataValues.insulinType != null) {
+            final String u = marker.data.dataValues.insulinType.toUpperCase(Locale.US);
+            if (u.contains("CORRECT")) {
+                return true;
+            }
+        }
+        if (marker.activationType != null) {
+            final String u = marker.activationType.toUpperCase(Locale.US);
+            if (u.contains("CORRECT")) {
+                return true;
+            }
+        }
+        return false;
+    }
 
+    private static void createCareLinkBasalTreatment(final long timestamp, final double basalAmount) {
+        if (!isNewCareLinkBasalMicro(timestamp, basalAmount)) {
+            return;
+        }
+        final Treatments t = Treatments.createCareLinkFollowBasalMicro(basalAmount, timestamp);
+        if (t == null) {
+            return;
+        }
+        if (Home.get_show_wear_treatments()) {
+            pushTreatmentSyncToWatch(t, true);
+        }
+        UserError.Log.d(TAG, "NEW BASAL TREATMENT: " + treatmentToString(t));
+    }
 
-        //NOTIFICATIONS -> NOTE
-        if (Pref.getBooleanDefaultFalse("clfollow_download_notifications")) {
-            if (recentData.notificationHistory != null) {
-                //Active Notifications
-                if (recentData.notificationHistory.activeNotifications != null) {
-                    for (ActiveNotification activeNotification : recentData.notificationHistory.activeNotifications) {
-                        addNotification(activeNotification.dateTime, recentData.getDeviceFamily(), activeNotification.getMessageId(), activeNotification.faultId);
+    private static boolean isValidMicroBasalAmount(final Double amount) {
+        if (amount == null || amount <= 0) {
+            return false;
+        }
+        final double integerPart = Math.rint(amount);
+        final double fractional = Math.abs(amount - integerPart);
+        return fractional > 0.000001d;
+    }
+
+    /**
+     * Micro-basal via CareLink: only for {@code AUTO_BASAL_DELIVERY}, amount &lt; 0.1 U and non-integer fraction.
+     */
+    private static boolean isCareLinkMicroBasalDelivery(final double units) {
+        if (units <= 0) {
+            return false;
+        }
+        if (units + 1e-6 >= CARELINK_MICRO_BASAL_MAX_UNITS) {
+            return false;
+        }
+        return isValidMicroBasalAmount(units);
+    }
+
+    /**
+     * Dedupe basal micro: do not use {@link #newTreatment} — bolus at same timestamp with same units blocks basal.
+     */
+    private static boolean isNewCareLinkBasalMicro(final long timestamp, final double basalAmount) {
+        final List<Treatments> atTs = Treatments.listByTimestamp(timestamp);
+        if (atTs == null) {
+            return true;
+        }
+        for (Treatments existing : atTs) {
+            if (!"Temp Basal".equals(existing.eventType)) {
+                continue;
+            }
+            if (existing.notes != null && existing.notes.startsWith(CARELINK_BASAL_NOTE_PREFIX)) {
+                try {
+                    final double prev = Double.parseDouble(
+                            existing.notes.substring(CARELINK_BASAL_NOTE_PREFIX.length()).trim());
+                    if (Math.abs(prev - basalAmount) < 1e-9) {
+                        return false;
                     }
-                }
-                //Cleared Notifications
-                if (recentData.notificationHistory.clearedNotifications != null) {
-                    for (ClearedNotification clearedNotification : recentData.notificationHistory.clearedNotifications) {
-                        Date notificationDate = clearedNotification.triggeredDateTime != null ? clearedNotification.triggeredDateTime : clearedNotification.dateTime;
-                        addNotification(notificationDate, recentData.getDeviceFamily(), clearedNotification.getMessageId(), clearedNotification.faultId);
-                    }
+                } catch (Exception ignored) {
+                    //
                 }
             }
         }
-
+        return true;
     }
 
     //Check if treatment is new (no identical entry (timestamp, carbs, insulin) exists)

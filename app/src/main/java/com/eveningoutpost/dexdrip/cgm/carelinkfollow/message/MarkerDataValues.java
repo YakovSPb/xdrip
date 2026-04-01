@@ -5,7 +5,8 @@ public class MarkerDataValues {
     public Double unitValue;
     public String bgUnits;
     public Boolean calibrationSuccess;
-    public Float bolusAmount;
+    /** Gson: number or string from CareLink JSON */
+    public Object bolusAmount;
     public Float maxAutoBasalRate;
     public String insulinType;
     public String insulinUnits;
