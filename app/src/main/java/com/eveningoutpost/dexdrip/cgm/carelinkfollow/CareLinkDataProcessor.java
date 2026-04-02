@@ -16,6 +16,7 @@ import com.eveningoutpost.dexdrip.cgm.carelinkfollow.message.SensorGlucose;
 import com.eveningoutpost.dexdrip.cgm.carelinkfollow.message.TextMap;
 import com.eveningoutpost.dexdrip.cgm.carelinkfollow.nightscout.CareLinkNightscoutDeviceStatusUploader;
 import com.eveningoutpost.dexdrip.cgm.carelinkfollow.nightscout.MedtronicDeviceStatusBuilder;
+import com.eveningoutpost.dexdrip.services.SyncService;
 import com.eveningoutpost.dexdrip.xdrip;
 
 import org.json.JSONObject;
@@ -134,7 +135,10 @@ public class CareLinkDataProcessor {
                                                 bg.source_info = SOURCE_CARELINK_FOLLOW;
                                                 bg.save();
                                                 bg.find_slope();
-                                                Inevitable.task("entry-proc-post-pr", 500, () -> bg.postProcess(false));
+                                                Inevitable.task("entry-proc-post-pr", 500, () -> {
+                                                    bg.postProcess(false);
+                                                    SyncService.startSyncService(0);
+                                                });
                                             }
                                         }
                                     } else {
