@@ -19,6 +19,7 @@ public class PumpStatus {
     private static final String PUMP_RESERVOIR = "pump-reservoir";
     private static final String PUMP_BOLUSIOB = "pump-bolusiob";
     private static final String PUMP_BATTERY = "pump-battery";
+    private static final String PUMP_EXTENDED = "pump-extended";
     private static final String TIME = "-time";
 
     private static String last_json = "";
@@ -67,6 +68,35 @@ public class PumpStatus {
         return getValue(PUMP_BATTERY);
     }
 
+    public static void setExtended(final JSONObject extended) {
+        if (extended == null || extended.length() == 0) {
+            PersistentStore.setString(PUMP_EXTENDED, "");
+            PersistentStore.setLong(PUMP_EXTENDED + TIME, JoH.tsl());
+            return;
+        }
+        PersistentStore.setString(PUMP_EXTENDED, extended.toString());
+        PersistentStore.setLong(PUMP_EXTENDED + TIME, JoH.tsl());
+    }
+
+    private static JSONObject getExtended() {
+        final long timeout = Constants.MINUTE_IN_MS * 180;
+        final long ts = PersistentStore.getLong(PUMP_EXTENDED + TIME);
+        if (!((ts > 1503081681000L) && (JoH.msSince(ts) < timeout))) {
+            return null;
+        }
+        final String raw = PersistentStore.getString(PUMP_EXTENDED);
+        if (raw == null || raw.length() == 0) {
+            return null;
+        }
+        try {
+            final JSONObject j = new JSONObject(raw);
+            return j.length() > 0 ? j : null;
+        } catch (Exception e) {
+            Log.e(TAG, "Got exception parsing extended json: " + e);
+            return null;
+        }
+    }
+
     public static String getReservoirString() {
         final double reservoir = getReservoir();
         if (reservoir > -1) {
@@ -101,6 +131,10 @@ public class PumpStatus {
             json.put("reservoir", getReservoir());
             json.put("bolusiob", getBolusIoB());
             json.put("battery", getBattery());
+            final JSONObject ext = getExtended();
+            if (ext != null) {
+                json.put("extended", ext);
+            }
         } catch (JSONException e) {
             Log.e(TAG, "Got exception building PumpStatus " + e);
         }

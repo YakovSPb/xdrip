@@ -1,5 +1,8 @@
 #!/bin/bash
-f="./app/build/outputs/apk/prod/release/app-prod-release-unsigned.apk"
+f="./app/build/outputs/apk/prod/release/app-prod-release.apk"
+if [ ! -s "$f" ]; then
+  f="./app/build/outputs/apk/prod/release/app-prod-release-unsigned.apk"
+fi
 if [ ! -s "$f" ]
 then
 echo "APK doesn't exist"
@@ -11,7 +14,10 @@ then
 echo "APK out of size range @ ${s}M"
 exit 5
 fi
-f="./wear/build/outputs/apk/prod/release/wear-prod-release-unsigned.apk"
+f="./wear/build/outputs/apk/prod/release/wear-prod-release.apk"
+if [ ! -s "$f" ]; then
+  f="./wear/build/outputs/apk/prod/release/wear-prod-release-unsigned.apk"
+fi
 if [ ! -s "$f" ]
 then
 echo "Wear APK doesn't exist"

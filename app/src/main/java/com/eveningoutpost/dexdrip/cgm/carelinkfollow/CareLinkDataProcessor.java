@@ -14,6 +14,11 @@ import com.eveningoutpost.dexdrip.cgm.carelinkfollow.message.Marker;
 import com.eveningoutpost.dexdrip.cgm.carelinkfollow.message.RecentData;
 import com.eveningoutpost.dexdrip.cgm.carelinkfollow.message.SensorGlucose;
 import com.eveningoutpost.dexdrip.cgm.carelinkfollow.message.TextMap;
+import com.eveningoutpost.dexdrip.cgm.carelinkfollow.nightscout.CareLinkNightscoutDeviceStatusUploader;
+import com.eveningoutpost.dexdrip.cgm.carelinkfollow.nightscout.MedtronicDeviceStatusBuilder;
+import com.eveningoutpost.dexdrip.xdrip;
+
+import org.json.JSONObject;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -60,6 +65,8 @@ public class CareLinkDataProcessor {
             UserError.Log.e(TAG, "Recent data is null, processing stopped!");
             return;
         }
+
+        CareLinkFollowRecentStore.update(recentData);
 
         if (recentData.sgs == null) UserError.Log.d(TAG, "SGs is null!");
 
@@ -199,15 +206,33 @@ public class CareLinkDataProcessor {
             }
         }
 
-        //PUMP INFO (Pump Status)
-        if (recentData.isNGP() || recentData.isCC()) {
+        //PUMP INFO (Pump Status) — IoB с помпы CareLink только при непустом amount
+        boolean pumpFields = false;
+        if (recentData.isNGP() || recentData.isCC() || recentData.isGM()) {
             PumpStatus.setReservoir(recentData.reservoirRemainingUnits);
             PumpStatus.setBattery(recentData.getDeviceBatteryLevel());
-            if (recentData.activeInsulin != null)
-                PumpStatus.setBolusIoB(recentData.activeInsulin.amount);
+            pumpFields = true;
+        }
+        if (recentData.activeInsulin != null && recentData.activeInsulin.amount != null) {
+            PumpStatus.setBolusIoB(recentData.activeInsulin.amount);
+            pumpFields = true;
+        }
+        try {
+            final JSONObject ext = MedtronicDeviceStatusBuilder.buildExtended(recentData);
+            if (ext != null && ext.length() > 0) {
+                PumpStatus.setExtended(ext);
+                pumpFields = true;
+            }
+        } catch (Exception ignored) {
+            // best effort: extended fields should never break processing
+        }
+        if (pumpFields) {
             PumpStatus.syncUpdate();
         }
-		
+
+        // Nightscout devicestatus: расширенные поля CareLink (сенсор/калибровка/заряды)
+        CareLinkNightscoutDeviceStatusUploader.maybeUpload(recentData, xdrip.getAppContext());
+
     }
 
     private static void saveCareLinkInsulinTreatment(final Marker marker, final double carbs, final double insulin) {

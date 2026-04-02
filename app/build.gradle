@@ -185,6 +185,9 @@ android {
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android.txt'),
                     'proguard-rules.pro'
+            // Без подписи APK не ставится на телефон. Debug-keystore — для локальной
+            // установки (sideload). Свой keystore задавайте в app/local.gradle.
+            signingConfig signingConfigs.debug
         }
         debug {
             minifyEnabled true

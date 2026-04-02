@@ -11,6 +11,10 @@ import com.eveningoutpost.dexdrip.utilitymodels.Pref;
 import com.eveningoutpost.dexdrip.utilitymodels.SensorStatus;
 import com.eveningoutpost.dexdrip.utils.DexCollectionType;
 
+import com.eveningoutpost.dexdrip.cgm.carelinkfollow.CareLinkFollowRecentStore;
+import com.eveningoutpost.dexdrip.cgm.carelinkfollow.message.ActiveInsulin;
+import com.eveningoutpost.dexdrip.cgm.carelinkfollow.message.RecentData;
+
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -221,6 +225,54 @@ public class RouteFinderTest extends RobolectricTestWithConfig {
         } catch (JSONException e) {
             return null;
         }
+    }
+
+    @Test
+    public void test_WebServiceNightscoutCurrent() throws JSONException {
+        final RouteFinder routeFinder = new RouteFinder();
+        WebResponse response = routeFinder.handleRoute("api/nightscout/current");
+        assertWithMessage("nightscout current without bg")
+                .that(response.resultCode)
+                .isEqualTo(404);
+
+        final long time = System.currentTimeMillis();
+        BgReading.bgReadingInsertFromG5(120, time);
+        BgReading.bgReadingInsertFromG5(115, time - 300000);
+
+        response = routeFinder.handleRoute("api/nightscout/current");
+        validResponse("api/nightscout/current", response);
+        final JSONObject body = new JSONObject(new String(response.bytes));
+        assertWithMessage("has value")
+                .that(body.has("value"))
+                .isTrue();
+        assertWithMessage("has direction")
+                .that(body.has("direction"))
+                .isTrue();
+
+        Pref.setString("units", "mmol");
+        final RecentData rd = new RecentData();
+        rd.lastSGTrend = "UP";
+        final ActiveInsulin ai = new ActiveInsulin();
+        ai.amount = 1.25d;
+        rd.activeInsulin = ai;
+        rd.reservoirRemainingUnits = 42.5f;
+        rd.conduitBatteryLevel = 90;
+        rd.pumpBatteryLevelPercent = 80;
+        CareLinkFollowRecentStore.update(rd);
+        Pref.setString("dex_collection_method", "CLFollower");
+
+        response = routeFinder.handleRoute("api/nightscout/current");
+        validResponse("api/nightscout/current with CL", response);
+        final JSONObject cl = new JSONObject(new String(response.bytes));
+        assertWithMessage("carelink trend")
+                .that(cl.optString("trend"))
+                .isEqualTo("RISING");
+        assertWithMessage("carelink iob")
+                .that(cl.optDouble("activeInsulin", -1))
+                .isEqualTo(1.25);
+
+        Pref.setString("units", "mgdl");
+        Pref.setString("dex_collection_method", "BluetoothWixel");
     }
 
     @Test

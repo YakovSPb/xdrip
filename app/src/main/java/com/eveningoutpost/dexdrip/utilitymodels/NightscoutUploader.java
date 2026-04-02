@@ -1178,6 +1178,48 @@ public class NightscoutUploader {
                 json.put("device", batteryType.getDeviceName());
                 json.put("uploader", uploader);
 
+                // Nightscout's status.json ожидает поля помпы в devicestatus.
+                // xDrip раньше отправлял только батарею телефона/устройств, поэтому в status.json
+                // не появлялись pump.reservoir и pump.battery.percent.
+                if (batteryType == NightscoutBatteryDevice.PHONE) {
+                    try {
+                        final JSONObject pumpStatus = new JSONObject(PumpStatus.toJson());
+                        final double reservoir = pumpStatus.optDouble("reservoir", -1);
+                        final double batteryPercent = pumpStatus.optDouble("battery", -1);
+                        final double bolusIoB = pumpStatus.optDouble("bolusiob", -1);
+                        final JSONObject extended = pumpStatus.optJSONObject("extended");
+
+                        if (reservoir >= 0 || batteryPercent >= 0 || bolusIoB >= 0) {
+                            final JSONObject pump = new JSONObject();
+
+                            if (batteryPercent >= 0) {
+                                final JSONObject battery = new JSONObject();
+                                battery.put("percent", (int) Math.round(batteryPercent));
+                                pump.put("battery", battery);
+                            }
+
+                            if (reservoir >= 0) {
+                                pump.put("reservoir", reservoir);
+                            }
+
+                            if (bolusIoB >= 0) {
+                                final JSONObject iob = new JSONObject();
+                                iob.put("timestamp", DateUtil.toISOString(System.currentTimeMillis()));
+                                iob.put("bolusiob", bolusIoB);
+                                pump.put("iob", iob);
+                            }
+
+                            pump.put("clock", DateUtil.toISOString(System.currentTimeMillis()));
+                            if (extended != null && extended.length() > 0) {
+                                pump.put("extended", extended);
+                            }
+                            json.put("pump", pump);
+                        }
+                    } catch (Exception e) {
+                        Log.d(TAG, "Failed to build pump status json: " + e);
+                    }
+                }
+
                 array.put(json);
 
                 // example
@@ -1202,6 +1244,83 @@ public class NightscoutUploader {
                 checkGzipSupport(r);
             }
         }
+    }
+
+    /**
+     * Upload a single CareLink-derived devicestatus document to all configured Nightscout REST endpoints.
+     * Supports Nightscout API v0 (no secret) and v1 (secret in URL userinfo -> hashed api-secret header).
+     */
+    public boolean uploadCareLinkMedtronicDeviceStatus(final JSONObject document) {
+        if (document == null) return false;
+        if (!Pref.getBooleanDefaultFalse("cloud_storage_api_enable")) return false;
+
+        boolean anySuccess = false;
+        final SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(mContext);
+        final ArrayList<String> baseURIs = new ArrayList<>();
+
+        try {
+            for (String baseURLSetting : prefs.getString("cloud_storage_api_base", "").split(" ")) {
+                final String baseURL = baseURLSetting.trim();
+                if (baseURL.isEmpty()) continue;
+                baseURIs.add(baseURL + (baseURL.endsWith("/") ? "" : "/"));
+            }
+        } catch (Exception e) {
+            Log.e(TAG, "uploadCareLinkMedtronicDeviceStatus: bad base urls " + e);
+            return false;
+        }
+
+        for (String baseURI : baseURIs) {
+            try {
+                baseURI = TryResolveName(baseURI);
+                int apiVersion = 0;
+                final URI uri = new URI(baseURI);
+
+                if ((uri.getHost() != null && uri.getHost().startsWith("192.168."))
+                        && prefs.getBoolean("skip_lan_uploads_when_no_lan", true)
+                        && (!JoH.isLANConnected())) {
+                    Log.d(TAG, "uploadCareLinkMedtronicDeviceStatus: skip LAN " + uri.getHost());
+                    continue;
+                }
+
+                if (uri.getPath() != null && uri.getPath().endsWith("/v1/")) apiVersion = 1;
+                final String secret = uri.getUserInfo();
+
+                final String baseURL;
+                if ((secret == null || secret.isEmpty()) && apiVersion == 0) {
+                    baseURL = baseURI;
+                } else if ((secret == null || secret.isEmpty())) {
+                    Log.e(TAG, "uploadCareLinkMedtronicDeviceStatus: v1 needs secret");
+                    continue;
+                } else if (apiVersion > 0) {
+                    baseURL = baseURI.replaceFirst("//[^@]+@", "//");
+                } else {
+                    continue;
+                }
+
+                final Retrofit retrofit = new Retrofit.Builder().baseUrl(baseURL).client(client).build();
+                final NightscoutService nightscoutService = retrofit.create(NightscoutService.class);
+                final RequestBody body = RequestBody.create(MediaType.parse("application/json"), document.toString());
+                final Response<ResponseBody> r;
+
+                if (apiVersion == 1) {
+                    final String hashedSecret = Hashing.sha1().hashBytes(secret.getBytes(Charsets.UTF_8)).toString();
+                    r = nightscoutService.uploadDeviceStatus(hashedSecret, body).execute();
+                } else {
+                    r = nightscoutService.uploadDeviceStatus(body).execute();
+                }
+
+                if (r.isSuccessful()) {
+                    anySuccess = true;
+                    checkGzipSupport(r);
+                } else {
+                    Log.w(TAG, "uploadCareLinkMedtronicDeviceStatus HTTP " + r.code());
+                }
+            } catch (Exception e) {
+                Log.e(TAG, "uploadCareLinkMedtronicDeviceStatus: " + e);
+            }
+        }
+
+        return anySuccess;
     }
 
 

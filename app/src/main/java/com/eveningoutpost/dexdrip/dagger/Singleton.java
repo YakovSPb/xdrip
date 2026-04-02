@@ -55,6 +55,10 @@ public class Singleton extends SingletonHotel {
     Lazy<BaseWebService> webServiceStatus;
 
     @Inject
+    @Named("WebServiceNightscoutCurrent")
+    Lazy<BaseWebService> webServiceNightscoutCurrent;
+
+    @Inject
     @Named("WebServiceSteps")
     Lazy<BaseWebService> webServiceSteps;
 

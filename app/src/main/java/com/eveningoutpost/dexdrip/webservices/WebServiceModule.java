@@ -63,6 +63,14 @@ public class WebServiceModule {
 
     @Provides
     @Singleton
+    @Named("WebServiceNightscoutCurrent")
+    BaseWebService providesWebServiceNightscoutCurrent() {
+        UserError.Log.d(TAG, "creating WebServiceNightscoutCurrent");
+        return new WebServiceNightscoutCurrent();
+    }
+
+    @Provides
+    @Singleton
     @Named("WebServiceTasker")
     BaseWebService providesWebServiceTasker() {
         UserError.Log.d(TAG, "creating WebServiceTasker");

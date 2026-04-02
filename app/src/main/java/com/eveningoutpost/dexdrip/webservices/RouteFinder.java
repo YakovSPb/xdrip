@@ -42,6 +42,9 @@ public class RouteFinder {
         // support for nightscout style barebones status.json endpoint
         routes.add(new RouteInfo("status.json", "WebServiceStatus"));
 
+        // компактный снимок ГК + последние поля CareLink (без опроса CareLink)
+        routes.add(new RouteInfo("api/nightscout/current", "WebServiceNightscoutCurrent"));
+
         // support for working with step counter
         routes.add(new RouteInfo("steps/", "WebServiceSteps"));
 
